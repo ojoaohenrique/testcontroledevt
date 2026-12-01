@@ -19,7 +19,7 @@ Sistema operacional da **Guarda Municipal de Laguna (GML)**: controle de viatura
 ### Regras do Relatório Diário
 
 - Todos os usuários autorizados **veem** todos os relatórios.
-- Só **quem criou** pode **editar**, e só nas **2 primeiras horas**. Depois disso o relatório fica **fechado**.
+- Só **quem criou** pode **editar**, e por até **26 horas** depois de criar. Depois disso o relatório fica **fechado**.
 - Só **quem criou** pode **excluir**.
 - As regras são aplicadas no banco de dados (não dá para burlar pela tela).
 
@@ -67,9 +67,10 @@ Os scripts ficam em `backend/migrations/`. Para montar um banco do zero, rode no
 2. `010_bo_fotos.sql` até `012_inspetores.sql` — fotos e lista de inspetores
 3. `013_seguranca_acesso_restrito.sql` — **lista de usuários autorizados**
 4. `014_inspetor_arlon.sql`
-5. `015_relatorio_prazo_dono.sql` — prazo de 2 h e dono do Relatório Diário
+5. `015_relatorio_prazo_dono.sql` — dono do Relatório Diário e prazo de edição
+6. `016_relatorio_prazo_26h.sql` — prazo de edição de 26 horas
 
-Os scripts não apagam dados. Se o `013` for rodado de novo, rode o `015` logo depois.
+Os scripts não apagam dados. Se o `013` for rodado de novo, rode o `015` e o `016` logo depois.
 
 ### Liberar um novo usuário
 
@@ -142,7 +143,7 @@ Se uma atualização não aparecer no celular, feche e abra o app de novo.
 | Problema | Solução |
 |----------|---------|
 | Usuário entra mas não vê dados ou não consegue salvar | A conta não está liberada em `gml_acesso` — veja *Liberar um novo usuário*. |
-| Botão **Editar** sumiu no Relatório Diário | O relatório passou das 2 horas ou foi criado por outra pessoa. |
+| Botão **Editar** sumiu no Relatório Diário | O relatório passou das 26 horas ou foi criado por outra pessoa. |
 | Mudança não aparece no celular | Feche e abra o app; confira se a versão do cache em `service-worker.js` foi aumentada. |
 
 ---

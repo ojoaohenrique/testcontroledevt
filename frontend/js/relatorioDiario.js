@@ -25,10 +25,10 @@
     // ---------------------------------------------------------------
     // PRAZO DE EDICAO E DONO
     // Regra (garantida tambem no banco, migracao 015):
-    //   - editar: so quem criou, ate 2 horas depois de criado;
+    //   - editar: so quem criou, ate 26 horas depois de criado (migracoes 015 e 016);
     //   - excluir: so quem criou.
     // ---------------------------------------------------------------
-    var PRAZO_EDICAO_MS = 2 * 60 * 60 * 1000;
+    var PRAZO_EDICAO_MS = 26 * 60 * 60 * 1000;
     var usuarioId = null;
 
     function ehDono(r) {
@@ -87,7 +87,7 @@
                     document.getElementById('relatorioForm').reset();
                     limparEdicao();
                     aplicarValoresPadrao();
-                    mostrarToast('O prazo de 2 horas terminou. Este relatório foi fechado.', 'error');
+                    mostrarToast('O prazo de 26 horas terminou. Este relatório foi fechado.', 'error');
                 }
             }
         }, 60000);
@@ -747,7 +747,7 @@
         if (estado.editandoId) {
             var emEdicao = estado.registros.find(function (item) { return item.id === estado.editandoId; });
             if (!podeEditar(emEdicao)) {
-                var aviso = 'Este relatório está fechado: o prazo de 2 horas para edição terminou.';
+                var aviso = 'Este relatório está fechado: o prazo de 26 horas para edição terminou.';
                 erroEl.textContent = aviso;
                 erroEl.style.display = 'block';
                 mostrarToast(aviso, 'error');
@@ -894,7 +894,7 @@
         if (!r) return;
         if (!podeEditar(r)) {
             mostrarToast(ehDono(r)
-                ? 'Este relatório está fechado: o prazo de 2 horas para edição terminou.'
+                ? 'Este relatório está fechado: o prazo de 26 horas para edição terminou.'
                 : 'Só quem criou o relatório pode editá-lo.', 'error');
             renderTabela();
             return;
