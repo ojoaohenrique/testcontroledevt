@@ -1,6 +1,6 @@
-const CACHE_NAME = "gml-viaturas-cache-v20";
-const STATIC_CACHE = "gml-static-v20";
-const API_CACHE = "gml-api-v20";
+const CACHE_NAME = "gml-viaturas-cache-v21";
+const STATIC_CACHE = "gml-static-v21";
+const API_CACHE = "gml-api-v21";
 
 const ASSETS_TO_CACHE = [
     "/",

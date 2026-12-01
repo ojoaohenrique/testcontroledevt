@@ -23,6 +23,48 @@
     var ordensDisponiveis = []; // ordens de servico carregadas para o select de cada item
 
     // ---------------------------------------------------------------
+    // PRAZO DE EDICAO E DONO
+    // Regra (garantida tambem no banco, migracao 015):
+    //   - editar: so quem criou, ate 2 horas depois de criado;
+    //   - excluir: so quem criou.
+    // ---------------------------------------------------------------
+    var PRAZO_EDICAO_MS = 2 * 60 * 60 * 1000;
+    var usuarioId = null;
+
+    function ehDono(r) {
+        return !!(r && usuarioId && r.criado_por === usuarioId);
+    }
+
+    function msRestantes(r) {
+        if (!r || !r.created_at) return 0;
+        var criado = new Date(r.created_at).getTime();
+        if (isNaN(criado)) return 0;
+        return criado + PRAZO_EDICAO_MS - Date.now();
+    }
+
+    function podeEditar(r) {
+        return ehDono(r) && msRestantes(r) > 0;
+    }
+
+    function textoRestante(r) {
+        var min = Math.max(1, Math.ceil(msRestantes(r) / 60000));
+        var h = Math.floor(min / 60);
+        var m = min % 60;
+        return h > 0 ? h + 'h' + (m < 10 ? '0' : '') + m : m + ' min';
+    }
+
+    async function carregarUsuario() {
+        try {
+            var auth = getStoredAuth();
+            usuarioId = auth && auth.user ? auth.user.id : null;
+            var res = await getSupabase().auth.getUser();
+            if (res && res.data && res.data.user) usuarioId = res.data.user.id;
+        } catch (e) {
+            console.warn('Nao foi possivel identificar o usuario:', e);
+        }
+    }
+
+    // ---------------------------------------------------------------
     // INICIALIZACAO
     // ---------------------------------------------------------------
     async function initRelatorioDiario() {
@@ -31,9 +73,24 @@
         preencherCombos();
         configurarEventos();
         aplicarValoresPadrao();
+        await carregarUsuario();
         await carregarOrdensParaSelect();
         await carregarRelatorios();
         verificarOrigemOrdemServico();
+
+        // A cada minuto: atualiza o tempo restante e fecha os que venceram
+        setInterval(function () {
+            renderTabela();
+            if (estado.editandoId) {
+                var r = estado.registros.find(function (item) { return item.id === estado.editandoId; });
+                if (r && !podeEditar(r)) {
+                    document.getElementById('relatorioForm').reset();
+                    limparEdicao();
+                    aplicarValoresPadrao();
+                    mostrarToast('O prazo de 2 horas terminou. Este relatório foi fechado.', 'error');
+                }
+            }
+        }, 60000);
     }
 
     function preencherCombos() {
@@ -392,6 +449,13 @@
                     classeStatusOs(item.status_os) + '">' + escapar(item.status_os) + '</span>';
             }).join('<br>');
 
+        var id = escapar(r.id);
+        var editavel = podeEditar(r);
+        var situacao = editavel
+            ? '<span class="status-badge status-em-andamento" title="Pode ser editado até fechar">Aberto · fecha em ' +
+                escapar(textoRestante(r)) + '</span>'
+            : '<span class="status-badge status-rascunho" title="Prazo de edição encerrado">Fechado</span>';
+
         tr.innerHTML =
             '<td>' + formatarData(r.data) + '</td>' +
             '<td>' + escapar(r.turno) + '</td>' +
@@ -399,12 +463,16 @@
             '<td>' + escapar(r.responsavel) + '</td>' +
             '<td>' + ordensTexto + '</td>' +
             '<td>' + escapar(textoHorario(r)) + '</td>' +
-            '<td><div class="acoes-tabela">' +
-            '  <button type="button" class="btn btn-info" data-acao="ver" data-id="' + r.id + '">Ver</button>' +
-            '  <button type="button" class="btn btn-warning" data-acao="editar" data-id="' + r.id + '">Editar</button>' +
-            '  <button type="button" class="btn btn-whatsapp" data-acao="whatsapp" data-id="' + r.id + '">WhatsApp</button>' +
-            '  <button type="button" class="btn btn-secondary" data-acao="pdf" data-id="' + r.id + '">PDF</button>' +
-            '  <button type="button" class="btn btn-danger" data-acao="excluir" data-id="' + r.id + '">Excluir</button>' +
+            '<td>' + situacao + '<div class="acoes-tabela">' +
+            '  <button type="button" class="btn btn-info" data-acao="ver" data-id="' + id + '">Ver</button>' +
+            (editavel
+                ? '  <button type="button" class="btn btn-warning" data-acao="editar" data-id="' + id + '">Editar</button>'
+                : '') +
+            '  <button type="button" class="btn btn-whatsapp" data-acao="whatsapp" data-id="' + id + '">WhatsApp</button>' +
+            '  <button type="button" class="btn btn-secondary" data-acao="pdf" data-id="' + id + '">PDF</button>' +
+            (ehDono(r)
+                ? '  <button type="button" class="btn btn-danger" data-acao="excluir" data-id="' + id + '">Excluir</button>'
+                : '') +
             '</div></td>';
 
         return tr;
@@ -676,6 +744,17 @@
             return;
         }
 
+        if (estado.editandoId) {
+            var emEdicao = estado.registros.find(function (item) { return item.id === estado.editandoId; });
+            if (!podeEditar(emEdicao)) {
+                var aviso = 'Este relatório está fechado: o prazo de 2 horas para edição terminou.';
+                erroEl.textContent = aviso;
+                erroEl.style.display = 'block';
+                mostrarToast(aviso, 'error');
+                return;
+            }
+        }
+
         btn.disabled = true;
         btn.textContent = 'Salvando...';
 
@@ -709,7 +788,13 @@
                     .single();
             }
 
-            if (resultado.error) throw resultado.error;
+            if (resultado.error) {
+                // Nenhuma linha atualizada = o banco recusou (prazo vencido ou não é o dono)
+                if (estado.editandoId && resultado.error.code === 'PGRST116') {
+                    throw new Error('Este relatório está fechado ou não foi criado por você.');
+                }
+                throw resultado.error;
+            }
 
             var relatorioId = resultado.data.id;
 
@@ -807,6 +892,13 @@
     function iniciarEdicao(id) {
         var r = estado.registros.find(function (item) { return item.id === id; });
         if (!r) return;
+        if (!podeEditar(r)) {
+            mostrarToast(ehDono(r)
+                ? 'Este relatório está fechado: o prazo de 2 horas para edição terminou.'
+                : 'Só quem criou o relatório pode editá-lo.', 'error');
+            renderTabela();
+            return;
+        }
 
         estado.editandoId = id;
 
@@ -876,6 +968,10 @@
     async function handleExcluir(id) {
         var r = estado.registros.find(function (item) { return item.id === id; });
         if (!r) return;
+        if (!ehDono(r)) {
+            mostrarToast('Só quem criou o relatório pode excluí-lo.', 'error');
+            return;
+        }
 
         var confirmado = confirmarExclusao(
             'Deseja realmente excluir o relatório de ' + formatarData(r.data) +
@@ -888,9 +984,13 @@
             var resultado = await supabase
                 .from('relatorios_diarios')
                 .delete()
-                .eq('id', id);
+                .eq('id', id)
+                .select('id');
 
             if (resultado.error) throw resultado.error;
+            if (!resultado.data || resultado.data.length === 0) {
+                throw new Error('o banco não permitiu (só quem criou pode excluir).');
+            }
 
             if (window.GML_BO_FOTOS && Array.isArray(r.fotos) && r.fotos.length) {
                 await GML_BO_FOTOS.apagar(r.fotos.map(function (f) { return f.path; }));
